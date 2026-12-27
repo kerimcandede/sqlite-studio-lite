@@ -1,10 +1,10 @@
-
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 import os
 
 from database import DatabaseManager
 from table_manager import TablePanel
+from data_manager import DataPanel
 
 
 class DatabaseApp:
@@ -20,6 +20,9 @@ class DatabaseApp:
         self.create_menu()
         self.create_layout()
         self.tables = TablePanel(self.db, self.database_tree, self.status_bar)
+        self.data_panel = DataPanel(
+            self.db, self.data_frame, self.database_tree, self.status_bar
+        )
 
         self.root.protocol("WM_DELETE_WINDOW", self.exit_application)
 
@@ -243,6 +246,7 @@ class DatabaseApp:
         self.root.title("SQLite Studio Lite")
 
         self.tables.refresh()
+        self.data_panel.clear_view()
 
     # SHOW SQL EDITOR
     def show_sql_tab(self):
