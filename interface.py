@@ -4,6 +4,7 @@ from tkinter import ttk, filedialog, messagebox
 import os
 
 from database import DatabaseManager
+from table_manager import TablePanel
 
 
 class DatabaseApp:
@@ -18,6 +19,7 @@ class DatabaseApp:
 
         self.create_menu()
         self.create_layout()
+        self.tables = TablePanel(self.db, self.database_tree, self.status_bar)
 
         self.root.protocol("WM_DELETE_WINDOW", self.exit_application)
 
@@ -45,7 +47,7 @@ class DatabaseApp:
 
         # View Menu
         view_menu = tk.Menu(menu_bar, tearoff=0)
-        view_menu.add_command(label="Refresh", command=self.show_status)
+        view_menu.add_command(label="Refresh", command=lambda: self.tables.refresh())
 
         menu_bar.add_cascade(label="View", menu=view_menu)
 
@@ -208,6 +210,8 @@ class DatabaseApp:
             f"SQLite Studio Lite - {os.path.basename(path)}"
         )
 
+        self.tables.refresh()
+
     # CLOSE DATABASE
     def close_database(self):
         if self.db.connection is None:
@@ -237,6 +241,8 @@ class DatabaseApp:
         )
 
         self.root.title("SQLite Studio Lite")
+
+        self.tables.refresh()
 
     # SHOW SQL EDITOR
     def show_sql_tab(self):
