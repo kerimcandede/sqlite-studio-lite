@@ -48,13 +48,6 @@ class DatabaseApp:
 
         menu_bar.add_cascade(label="File", menu=file_menu)
 
-        # Edit Menu
-        edit_menu = tk.Menu(menu_bar, tearoff=0)
-        edit_menu.add_command(label="Undo", state="disabled")
-        edit_menu.add_command(label="Redo", state="disabled")
-
-        menu_bar.add_cascade(label="Edit", menu=edit_menu)
-
         # View Menu
         view_menu = tk.Menu(menu_bar, tearoff=0)
         view_menu.add_command(label="Refresh", command=lambda: self.tables.refresh())
