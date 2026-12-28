@@ -3,8 +3,9 @@ from tkinter import ttk, filedialog, messagebox
 import os
 
 from database import DatabaseManager
-from table_manager import TablePanel
+from table_manager import TablePanel, list_tables
 from data_manager import DataPanel
+from sql_editor import SQLPanel
 
 
 class DatabaseApp:
@@ -22,6 +23,12 @@ class DatabaseApp:
         self.tables = TablePanel(self.db, self.database_tree, self.status_bar)
         self.data_panel = DataPanel(
             self.db, self.data_frame, self.database_tree, self.status_bar
+        )
+        self.sql_panel = SQLPanel(
+            self.db,
+            self.sql_frame,
+            self.status_bar,
+            on_database_modified=self.on_sql_database_modified,
         )
 
         self.root.protocol("WM_DELETE_WINDOW", self.exit_application)
@@ -120,13 +127,6 @@ class DatabaseApp:
         self.sql_frame = ttk.Frame(self.notebook, padding=10)
         self.notebook.add(self.sql_frame, text="SQL Editor")
 
-        self.sql_label = ttk.Label(
-            self.sql_frame,
-            text="SQL Editor will be available here.",
-            font=("Arial", 12)
-        )
-        self.sql_label.pack(pady=30)
-
         # Status bar
         self.status_bar = ttk.Label(
             self.root,
@@ -213,7 +213,9 @@ class DatabaseApp:
             f"SQLite Studio Lite - {os.path.basename(path)}"
         )
 
+        self.data_panel.clear_view()
         self.tables.refresh()
+        self.sql_panel.on_database_opened()
 
     # CLOSE DATABASE
     def close_database(self):
@@ -247,10 +249,23 @@ class DatabaseApp:
 
         self.tables.refresh()
         self.data_panel.clear_view()
+        self.sql_panel.clear_view()
+
+    # SYNC AFTER SQL EXECUTION
+    def on_sql_database_modified(self):
+        if self.db.connection is None:
+            return
+        self.tables.refresh()
+        if self.data_panel.current_table:
+            if self.data_panel.current_table in list_tables(self.db.connection):
+                self.data_panel.refresh_data()
+            else:
+                self.data_panel.clear_view()
 
     # SHOW SQL EDITOR
     def show_sql_tab(self):
         self.notebook.select(self.sql_frame)
+        self.sql_panel.focus_editor()
 
     # SHOW STATUS
     def show_status(self):
