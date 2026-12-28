@@ -7,6 +7,8 @@ import time
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
+from theme import COLORS, get_fonts
+
 
 SQL_KEYWORDS = (
     "SELECT", "FROM", "WHERE", "INSERT", "INTO", "VALUES", "UPDATE", "SET",
@@ -237,11 +239,19 @@ class SQLPanel:
 
     MAX_HISTORY = 25
 
-    def __init__(self, db_manager, parent_frame, status_bar, on_database_modified=None):
+    def __init__(
+        self,
+        db_manager,
+        parent_frame,
+        status_bar,
+        on_database_modified=None,
+        fonts=None,
+    ):
         self.db = db_manager
         self.parent_frame = parent_frame
         self.status_bar = status_bar
         self.on_database_modified = on_database_modified
+        self.fonts = fonts or get_fonts(parent_frame)
 
         self.history = []
         self._highlight_job = None
@@ -249,94 +259,161 @@ class SQLPanel:
         self._build_ui()
         self._configure_tags()
         self.update_controls()
+        self._update_line_numbers()
 
     def _build_ui(self):
-        toolbar = ttk.Frame(self.parent_frame)
-        toolbar.pack(fill="x", pady=(0, 8))
+        c = COLORS
+        toolbar = ttk.Frame(self.parent_frame, style="Surface.TFrame")
+        toolbar.pack(fill="x", pady=(0, 10))
 
         self.run_button = ttk.Button(
-            toolbar, text="Run SQL (F5)", command=self.execute_query
+            toolbar,
+            text="▶  Run SQL (F5)",
+            style="Primary.TButton",
+            command=self.execute_query,
         )
-        self.run_button.pack(side="left", padx=(0, 4))
+        self.run_button.pack(side="left", padx=(0, 6))
 
         self.clear_button = ttk.Button(
-            toolbar, text="Clear", command=self.clear_editor
+            toolbar, text="Clear", style="Ghost.TButton", command=self.clear_editor
         )
-        self.clear_button.pack(side="left", padx=4)
+        self.clear_button.pack(side="left", padx=2)
 
         self.open_sql_button = ttk.Button(
-            toolbar, text="Open .sql", command=self.load_sql_file
+            toolbar,
+            text="Open .sql",
+            style="Ghost.TButton",
+            command=self.load_sql_file,
         )
-        self.open_sql_button.pack(side="left", padx=4)
+        self.open_sql_button.pack(side="left", padx=2)
 
         self.save_sql_button = ttk.Button(
-            toolbar, text="Save .sql", command=self.save_sql_file
+            toolbar,
+            text="Save .sql",
+            style="Ghost.TButton",
+            command=self.save_sql_file,
         )
-        self.save_sql_button.pack(side="left", padx=4)
+        self.save_sql_button.pack(side="left", padx=2)
 
         self.history_var = tk.StringVar()
         self.history_combo = ttk.Combobox(
             toolbar,
             textvariable=self.history_var,
             state="readonly",
-            width=30,
+            width=32,
         )
         self.history_combo.pack(side="right")
         self.history_combo.bind("<<ComboboxSelected>>", self._on_history_selected)
 
-        ttk.Label(toolbar, text="History:").pack(side="right", padx=(8, 4))
+        ttk.Label(toolbar, text="History", style="Muted.TLabel").pack(
+            side="right", padx=(10, 6)
+        )
 
         # Vertical split: Editor (top) -> Results (middle) -> Execution Log (bottom)
         self.paned = ttk.PanedWindow(self.parent_frame, orient="vertical")
         self.paned.pack(fill="both", expand=True)
 
-        # 1. SQL Input Editor
-        editor_box = ttk.LabelFrame(
-            self.paned,
-            text="SQL Query  (F5 or Ctrl+Enter to run, runs selection if highlighted)",
-            padding=6,
-        )
-        self.paned.add(editor_box, weight=2)
+        # 1. SQL Input Editor card with line number gutter
+        editor_outer = ttk.Frame(self.paned, style="Surface.TFrame")
+        self.paned.add(editor_outer, weight=2)
 
-        editor_container = ttk.Frame(editor_box)
+        editor_header = ttk.Frame(editor_outer, style="Surface.TFrame")
+        editor_header.pack(fill="x", pady=(0, 4))
+        ttk.Label(editor_header, text="SQL QUERY", style="Section.TLabel").pack(
+            side="left"
+        )
+        ttk.Label(
+            editor_header,
+            text="F5 or Ctrl+Enter to run  •  Highlight text to run selection",
+            style="Muted.TLabel",
+        ).pack(side="right")
+
+        editor_border = ttk.Frame(editor_outer, style="Border.TFrame", padding=1)
+        editor_border.pack(fill="both", expand=True)
+
+        editor_container = ttk.Frame(editor_border, style="Surface.TFrame")
         editor_container.pack(fill="both", expand=True)
+
+        self.line_numbers = tk.Text(
+            editor_container,
+            width=4,
+            padx=6,
+            pady=8,
+            takefocus=0,
+            borderwidth=0,
+            highlightthickness=0,
+            background=c["gutter_bg"],
+            foreground=c["gutter_fg"],
+            font=self.fonts["mono"],
+            state="disabled",
+            spacing1=2,
+            spacing3=2,
+            cursor="arrow",
+        )
+
+        gutter_divider = tk.Frame(editor_container, width=1, bg=c["border_light"])
 
         self.editor = tk.Text(
             editor_container,
             wrap="none",
             undo=True,
-            font=("Consolas", 11),
+            font=self.fonts["mono"],
             height=9,
-            padx=6,
-            pady=6,
+            padx=10,
+            pady=8,
+            borderwidth=0,
+            highlightthickness=0,
+            background=c["surface"],
+            foreground=c["text"],
+            insertbackground=c["accent"],
+            selectbackground=c["selection"],
+            selectforeground=c["text"],
+            spacing1=2,
+            spacing3=2,
         )
         editor_vsb = ttk.Scrollbar(
-            editor_container, orient="vertical", command=self.editor.yview
+            editor_container, orient="vertical", command=self._on_editor_yscroll
         )
         editor_hsb = ttk.Scrollbar(
             editor_container, orient="horizontal", command=self.editor.xview
         )
         self.editor.configure(
-            yscrollcommand=editor_vsb.set, xscrollcommand=editor_hsb.set
+            yscrollcommand=lambda first, last: self._sync_editor_scroll(
+                editor_vsb, first, last
+            ),
+            xscrollcommand=editor_hsb.set,
         )
 
-        self.editor.grid(row=0, column=0, sticky="nsew")
-        editor_vsb.grid(row=0, column=1, sticky="ns")
-        editor_hsb.grid(row=1, column=0, sticky="ew")
+        self.line_numbers.grid(row=0, column=0, sticky="ns")
+        gutter_divider.grid(row=0, column=1, sticky="ns")
+        self.editor.grid(row=0, column=2, sticky="nsew")
+        editor_vsb.grid(row=0, column=3, sticky="ns")
+        editor_hsb.grid(row=1, column=0, columnspan=3, sticky="ew")
         editor_container.grid_rowconfigure(0, weight=1)
-        editor_container.grid_columnconfigure(0, weight=1)
+        editor_container.grid_columnconfigure(2, weight=1)
 
-        self.editor.bind("<KeyRelease>", self._schedule_highlight)
+        self.editor.bind("<KeyRelease>", self._on_editor_change)
+        self.editor.bind("<MouseWheel>", self._schedule_line_numbers)
+        self.editor.bind("<ButtonRelease-1>", self._schedule_line_numbers)
+        self.editor.bind("<Configure>", self._schedule_line_numbers)
         self.editor.bind("<F5>", self._on_run_shortcut)
         self.editor.bind("<Control-Return>", self._on_run_shortcut)
 
-        # 2. Query Results Table
-        self.results_box = ttk.LabelFrame(
-            self.paned, text="Query Results", padding=6
-        )
-        self.paned.add(self.results_box, weight=3)
+        # 2. Query Results Table card
+        results_outer = ttk.Frame(self.paned, style="Surface.TFrame", padding=(0, 8, 0, 0))
+        self.paned.add(results_outer, weight=3)
 
-        results_container = ttk.Frame(self.results_box)
+        self.results_header_frame = ttk.Frame(results_outer, style="Surface.TFrame")
+        self.results_header_frame.pack(fill="x", pady=(0, 4))
+        self.results_box = ttk.Label(
+            self.results_header_frame, text="QUERY RESULTS", style="Section.TLabel"
+        )
+        self.results_box.pack(side="left")
+
+        results_border = ttk.Frame(results_outer, style="Border.TFrame", padding=1)
+        results_border.pack(fill="both", expand=True)
+
+        results_container = ttk.Frame(results_border, style="Surface.TFrame")
         results_container.pack(fill="both", expand=True)
 
         self.results_tree = ttk.Treeview(results_container, show="headings")
@@ -356,21 +433,32 @@ class SQLPanel:
         results_container.grid_rowconfigure(0, weight=1)
         results_container.grid_columnconfigure(0, weight=1)
 
-        # 3. Execution Log / Messages
-        log_box = ttk.LabelFrame(self.paned, text="Messages", padding=6)
-        self.paned.add(log_box, weight=1)
+        # 3. Execution Log / Messages console
+        log_outer = ttk.Frame(self.paned, style="Surface.TFrame", padding=(0, 8, 0, 0))
+        self.paned.add(log_outer, weight=1)
 
-        log_container = ttk.Frame(log_box)
+        log_header = ttk.Frame(log_outer, style="Surface.TFrame")
+        log_header.pack(fill="x", pady=(0, 4))
+        ttk.Label(log_header, text="MESSAGES", style="Section.TLabel").pack(side="left")
+
+        log_border = ttk.Frame(log_outer, style="Border.TFrame", padding=1)
+        log_border.pack(fill="both", expand=True)
+
+        log_container = ttk.Frame(log_border, style="SurfaceAlt.TFrame")
         log_container.pack(fill="both", expand=True)
 
         self.log_text = tk.Text(
             log_container,
             height=4,
             wrap="word",
-            font=("Consolas", 9),
+            font=self.fonts["mono_sm"],
             state="disabled",
-            padx=4,
-            pady=4,
+            padx=10,
+            pady=6,
+            borderwidth=0,
+            highlightthickness=0,
+            background=c["surface_alt"],
+            foreground=c["text_secondary"],
         )
         log_vsb = ttk.Scrollbar(
             log_container, orient="vertical", command=self.log_text.yview
@@ -382,18 +470,48 @@ class SQLPanel:
         log_container.grid_rowconfigure(0, weight=1)
         log_container.grid_columnconfigure(0, weight=1)
 
+    def _on_editor_yscroll(self, *args):
+        self.editor.yview(*args)
+        self.line_numbers.yview(*args)
+
+    def _sync_editor_scroll(self, scrollbar, first, last):
+        scrollbar.set(first, last)
+        self.line_numbers.yview_moveto(first)
+
+    def _on_editor_change(self, event=None):
+        self._schedule_highlight(event)
+        self._update_line_numbers()
+
+    def _schedule_line_numbers(self, event=None):
+        self.editor.after_idle(self._update_line_numbers)
+
+    def _update_line_numbers(self):
+        line_count = int(self.editor.index("end-1c").split(".")[0])
+        width = max(3, len(str(line_count)) + 1)
+        numbers = "\n".join(str(i) for i in range(1, line_count + 1))
+        self.line_numbers.configure(state="normal", width=width)
+        self.line_numbers.delete("1.0", "end")
+        self.line_numbers.insert("1.0", numbers)
+        self.line_numbers.configure(state="disabled")
+        self.line_numbers.yview_moveto(self.editor.yview()[0])
+
     def _configure_tags(self):
-        self.editor.tag_configure("keyword", foreground="#005cc5", font=("Consolas", 11, "bold"))
-        self.editor.tag_configure("number", foreground="#6f42c1")
-        self.editor.tag_configure("string", foreground="#22863a")
-        self.editor.tag_configure("comment", foreground="#6a737d", font=("Consolas", 11, "italic"))
+        c = COLORS
+        self.editor.tag_configure(
+            "keyword", foreground=c["keyword"], font=self.fonts["mono_bold"]
+        )
+        self.editor.tag_configure("number", foreground=c["number"])
+        self.editor.tag_configure("string", foreground=c["string"])
+        self.editor.tag_configure(
+            "comment", foreground=c["comment"], font=self.fonts["mono_italic"]
+        )
 
-        self.results_tree.tag_configure("oddrow", background="#f6f8fa")
-        self.results_tree.tag_configure("evenrow", background="#ffffff")
+        self.results_tree.tag_configure("oddrow", background=c["surface_alt"])
+        self.results_tree.tag_configure("evenrow", background=c["surface"])
 
-        self.log_text.tag_configure("success", foreground="#1b7f3b")
-        self.log_text.tag_configure("error", foreground="#c62828")
-        self.log_text.tag_configure("info", foreground="#444444")
+        self.log_text.tag_configure("success", foreground=c["success"])
+        self.log_text.tag_configure("error", foreground=c["danger"])
+        self.log_text.tag_configure("info", foreground=c["text_muted"])
 
     def focus_editor(self):
         self.editor.focus_set()
@@ -418,13 +536,14 @@ class SQLPanel:
     def clear_editor(self):
         self.editor.delete("1.0", "end")
         self._clear_results_table()
+        self._update_line_numbers()
         self._write_log("Editor cleared.", tag="info")
         self.editor.focus_set()
 
     def _clear_results_table(self):
         self.results_tree.delete(*self.results_tree.get_children())
         self.results_tree["columns"] = ()
-        self.results_box.configure(text="Query Results")
+        self.results_box.configure(text="QUERY RESULTS")
 
     def _write_log(self, message, tag="info"):
         self.log_text.configure(state="normal")
@@ -455,16 +574,46 @@ class SQLPanel:
             return
 
         sql_text = self._get_target_sql()
+        snapshot = self.db.undo.capture(
+            self.db.connection, self.db.database_path
+        )
+        changes_before = self.db.connection.total_changes
+        schema_before = self.db.connection.execute(
+            "PRAGMA schema_version"
+        ).fetchone()[0]
+        user_version_before = self.db.connection.execute(
+            "PRAGMA user_version"
+        ).fetchone()[0]
         try:
             result = execute_sql_script(self.db.connection, sql_text)
         except ValueError as err:
+            self.db.undo.discard(snapshot)
             self._write_log(str(err), tag="error")
             self.status_bar.configure(text=f"SQL Error | {err}")
             return
         except sqlite3.Error as err:
+            self.db.undo.discard(snapshot)
             self._write_log(f"SQLite Error: {err}", tag="error")
             self.status_bar.configure(text=f"SQLite Error | {err}")
             return
+
+        changes_after = self.db.connection.total_changes
+        schema_after = self.db.connection.execute(
+            "PRAGMA schema_version"
+        ).fetchone()[0]
+        user_version_after = self.db.connection.execute(
+            "PRAGMA user_version"
+        ).fetchone()[0]
+        if result.modified and (
+            changes_after != changes_before
+            or schema_after != schema_before
+            or user_version_after != user_version_before
+        ):
+            self.db.undo.commit(
+                snapshot, f"SQL ({self._format_undo_label(sql_text)})"
+            )
+        else:
+            self.db.undo.discard(snapshot)
 
         self._record_history(sql_text.strip())
         self._display_results(result)
@@ -506,7 +655,9 @@ class SQLPanel:
             tag = "oddrow" if idx % 2 else "evenrow"
             self.results_tree.insert("", "end", values=row, tags=(tag,))
 
-        self.results_box.configure(text=f"Query Results ({len(result.rows)} rows)")
+        self.results_box.configure(
+            text=f"QUERY RESULTS  •  {len(result.rows)} rows  •  {result.elapsed_ms:.2f} ms"
+        )
 
     def _record_history(self, sql_text):
         if not sql_text:
@@ -526,12 +677,20 @@ class SQLPanel:
             return single_line[:52] + "..."
         return single_line
 
+    @staticmethod
+    def _format_undo_label(sql_text):
+        single_line = " ".join(sql_text.split())
+        if len(single_line) > 38:
+            return single_line[:35] + "..."
+        return single_line
+
     def _on_history_selected(self, event=None):
         index = self.history_combo.current()
         if 0 <= index < len(self.history):
             self.editor.delete("1.0", "end")
             self.editor.insert("1.0", self.history[index])
             self._highlight_sql()
+            self._update_line_numbers()
             self.editor.focus_set()
 
     def load_sql_file(self):
@@ -552,6 +711,7 @@ class SQLPanel:
         self.editor.delete("1.0", "end")
         self.editor.insert("1.0", content)
         self._highlight_sql()
+        self._update_line_numbers()
         self.status_bar.configure(text=f"Loaded SQL file | {path}")
 
     def save_sql_file(self):
